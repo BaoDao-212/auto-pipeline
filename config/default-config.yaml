@@ -1,0 +1,222 @@
+# ═══════════════════════════════════════════
+# AUTO-PIPELINE DEFAULT CONFIGURATION
+# Copy and customize as needed
+# ═══════════════════════════════════════════
+
+global:
+  max_total_loops: 100  # Maximum total review loops across entire pipeline before forcing stop
+  working_dir: .auto-pipeline  # Directory for all pipeline artifacts
+  resume_on_failure: true  # Whether to resume pipeline from last checkpoint after a failure
+  language: vi  # Output language for all agent outputs. Change to 'en' for English
+
+  context_management:
+    max_context_per_subagent: 50000  # Maximum token context per subagent invocation
+    # summary_strategy: progressive — hardcoded in SKILL.md
+    handoff_summary_max_words: 500  # Maximum words for phase handoff summaries
+    keep_latest_full_output: true  # Keep the full output of the most recent loop
+
+  versioning:
+    # Implemented: controls loop artifact retention
+    keep_all_loops: true  # Keep artifacts from all loops (not just the latest)
+    keep_best: true  # Keep the best-scoring loop artifacts even after convergence
+    diff_between_loops: true       # Tao diff giua cac loop
+    diff_include_summary: true     # Bao gom natural language summary trong diff file
+
+  observability:
+    agent_trace:
+      enabled: true                # Bat/tat Agent Trace Log — moi subagent log tool calls
+      file: agent-trace.md         # File name (default)
+      max_file_size_kb: 500        # Rotate trace file khi vuot gioi han (default 500KB)
+    dispatch_intent:
+      enabled: true                # Bat/tat Dispatch Intent Log — orchestrator log ly do spawn agent
+    loop_diff:
+      enabled: true                # Bat/tat Loop Diff Tracking — so sanh output giua cac loop
+      include_summary: true        # Bao gom natural language summary trong diff file
+    agent_summary:
+      enabled: true                # Bat/tat Agent Summary Format — moi agent viet summary file chuan
+
+  notifications:
+    on_phase_complete: true  # Notify when a phase completes
+    on_pipeline_complete: true  # Notify when the entire pipeline completes
+    on_escalation: true  # Notify when an escalation is triggered
+    # Notification channels - reserved for future implementation
+
+  knowledge:
+    carry_forward: true  # Carry forward knowledge from previous phases
+    lessons_file: lessons-learned.md  # File to store lessons learned across pipeline runs
+
+  token_tracking:
+    enabled: true  # Whether to track agent count and token usage per agent
+    method: jsonl  # Extraction method: jsonl (exact from session files) or file_size (estimated fallback)
+    show_in_progress: true  # Show token counts in real-time status lines
+    show_in_report: true  # Include token usage table in final report
+    chars_per_token: 4  # Fallback estimation: ~4 characters per token
+
+time_budget:
+  max_total_minutes: 120  # Maximum total pipeline runtime in minutes
+  warn_at_minutes: 60  # Emit a warning when this many minutes have elapsed
+  phase_timeout_minutes: 45  # Timeout per phase in minutes
+  review_timeout_minutes: 15  # Timeout per review cycle in minutes
+
+scope_gate:
+  enabled: true  # Whether to run scope decomposition before phases
+  max_complexity_per_phase: medium  # Maximum allowed complexity for a single phase
+  max_features_per_phase: 5  # Maximum features allowed per phase before splitting
+
+phases:
+
+  po:
+    enabled: true  # Whether the PO phase is active
+    max_loops: 3  # Maximum review loops for this phase
+    skills:
+      writer: [office-hours, brainstorming]  # Skills invoked by the writer agent
+      reviewer: [brainstorming]  # Skills invoked by the reviewer agent
+    output: po-output.md  # Output filename for the PO phase
+    review_criteria:
+      - "Tất cả requirements đã rõ ràng, không còn mơ hồ"
+      - "Đã xác định stakeholders cần hỏi thêm nếu có"
+      - "Đã chốt hướng đi: làm hay không, làm theo hướng nào"
+    convergence:
+      strategy: strict_pass  # Convergence strategy: strict_pass or score_based
+      score_threshold: 0.8  # Minimum score for convergence (used by score_based strategy)
+      early_stop_after: 2  # Stop early after N consecutive passes
+      escalate_after: 3  # Escalate after N loops without convergence
+
+  ba_qa_parallel:
+    enabled: true  # Whether the parallel BA+QA phase is active
+    max_loops: 5  # Maximum review loops for this phase
+    convergence:
+      strategy: score_based  # Convergence strategy for BA-QA parallel phase
+      score_threshold: 0.85  # Minimum average score to pass
+      early_stop_after: 2  # Stop early after N consecutive passes
+      escalate_after: 4  # Escalate after N loops without convergence
+    parallel:
+      ba:
+        skills:
+          writer: [brainstorming]  # Skills for BA writer agent
+          reviewer: [brainstorming]  # Skills for BA reviewer agent
+        output: ba-spec.md  # Output filename for BA spec
+        review_criteria:
+          - "Spec cover TẤT CẢ scope items từ PO output"
+          - "Không có requirement nào bị bỏ qua hoặc giảm nhẹ"
+          - "Acceptance criteria rõ ràng cho mỗi tính năng"
+          - "Technical constraints được document"
+      qa:
+        skills:
+          writer: [brainstorming]  # Skills for QA writer agent
+          reviewer: [brainstorming]  # Skills for QA reviewer agent
+        output: test-cases.md  # Output filename for test cases
+        review_criteria:
+          - "Test cases cover tất cả BA spec acceptance criteria"
+          - "Có cả happy path và edge cases"
+          - "Có API test cases nếu cần"
+          - "Mỗi test case có clear steps và expected result"
+
+  convergence_gate:
+    enabled: true  # Whether the BA-QA convergence gate is active
+    max_loops: 4  # Maximum loops for convergence gate
+    convergence:
+      strategy: strict_pass  # Convergence strategy for the gate
+      # early_stop_after should be < max_loops to allow escalation before hitting max
+      early_stop_after: 2  # Stop early after N consecutive passes
+      escalate_after: 3  # Escalate after N loops without convergence
+    review_criteria:
+      - "Test cases cover 100% BA spec acceptance criteria"
+      - "BA spec không có gap nào tester phát hiện"
+      - "Final BA spec + Final Test Cases đã chốt"
+
+  dev:
+    enabled: true  # Whether the DEV phase is active
+    max_loops: 10  # Maximum review loops for DEV phase
+    convergence:
+      strategy: score_based  # Convergence strategy for DEV
+      score_threshold: 0.85  # Minimum average score to pass
+      early_stop_after: 3  # Stop early after N consecutive passes
+      escalate_after: 7  # Escalate after N loops without convergence
+      # diminishing_threshold: 0.02 — not implemented
+    escalation_ladder:
+      - loops: [1, 5]  # Loops 1-5: automatic fixing
+        action: auto_fix  # Action: attempt automatic fix
+      - loops: [6, 6]  # Loop 6: strategy reset
+        action: strategy_reset  # Action: reset the implementation strategy
+      - loops: [7, 7]  # Loop 7: consult human
+        action: human_consult  # Action: ask the human for guidance
+      - loops: [8, 10]  # Loops 8+: pause pipeline
+        action: pause_pipeline  # Action: pause and wait for human decision
+    rollback:
+      strategy: git_checkpoint  # Rollback strategy using git checkpoints
+      on_score_drop: true  # Trigger rollback when score drops between loops
+      on_critical_regression: true  # Trigger rollback on critical regressions
+      keep_rollback_points: 3  # Number of git rollback points to retain
+    impl_flow:
+      small_task:
+        skills: [writing-plans, subagent-driven-development]  # Skills for small tasks
+      large_task:
+        skills: [gsd-map-codebase, gsd-new-project]  # Skills for large tasks
+        then: [gsd-plan-phase, writing-plans, subagent-driven-development]  # Follow-up skills for large tasks
+    # Review layers run once per outer DEV loop. Outer loop control: dev.max_loops
+    review_layers:
+      - name: code_quality
+        skills: [code-review, simplify]  # Skills used for code quality review
+        criteria:
+          - "Không có bug critical/high severity"
+          - "Code clean, không có dead code"
+          - "Reuse và simplification đã được check"
+      - name: gsd_review
+        skills: [gsd-code-review, gsd-verify-work]  # Skills used for GSD review
+        criteria:
+          - "Phase goal đạt được theo implementation plan"
+          - "UAT criteria pass"
+          - "Implementation khớp với spec"
+      - name: security
+        skills: [gsd-secure-phase, security-review]  # Skills used for security review
+        criteria:
+          - "Không có security vulnerability"
+          - "Input validation đầy đủ"
+          - "Auth/authz đúng"
+      - name: functional
+        skills: [qa-only, verify]  # Skills used for functional review
+        criteria:
+          - "Tất cả test cases từ convergence gate pass"
+          - "App chạy được, không crash"
+          - "UI hoạt động đúng nếu applicable"
+
+  qa_execute:
+    enabled: true  # Whether the QA execution phase is active
+    max_loops: 5  # Maximum review loops for QA execution
+    convergence:
+      strategy: score_based  # Convergence strategy for QA execution
+      score_threshold: 0.95  # Minimum average score to pass (strict for QA)
+      early_stop_after: 2  # Stop early after N consecutive passes
+      escalate_after: 4  # Escalate after N loops without convergence
+    skills:
+      writer: [qa, qa-only]  # Skills for QA writer agent
+      reviewer: [qa-only, verify]  # Skills for QA reviewer agent
+    output: qa-report.md  # Output filename for QA report
+    review_criteria:
+      - "Tất cả test cases đã execute"
+      - "Pass rate >= 95%"
+      - "Bug còn lại đã documented với severity"
+
+  # QA environment context — truyền qua --context flag hoặc tự tạo file qa-context.yaml
+  # Ví dụ nội dung qa-context.yaml:
+  # qa_environment:
+  #   url: "https://staging.example.com"
+  #   credentials:
+  #     username: "admin"
+  #     password: "***"
+  #   api_base: "https://api.staging.example.com"
+  #   browser: "chrome"
+  #   notes: "Sử dụng account admin để test full flow"
+
+  bug_fix:
+    enabled: true  # Whether the bug fix phase is active (triggered by Phase Gate when QA finds bugs)
+    max_loops: 5  # Maximum fix loops
+    skills:
+      - receiving-code-review  # Skill for fixing code based on review/QA feedback
+      - systematic-debugging   # Skill for debugging issues found by QA
+    convergence:
+      strategy: score_based
+      score_threshold: 0.90
+      early_stop_after: 2
+      escalate_after: 4
